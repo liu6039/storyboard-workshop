@@ -25,9 +25,11 @@ python proxy.py
 
 ## 云端演示（Cloudflare Worker 转发）
 
-1. 在 Cloudflare 新建 Worker，粘贴本仓库 `worker.js` 并部署（代码只透传 Authorization 到网关并加 CORS 头，不存 Key）。
-2. 打开演示页时在地址后加参数：`?api=https://你的worker域名`，页面会把请求发到 `<worker>/api/chat`。
-3. 在页面填入自己的 Key 即可真实生成。切勿把 Key 写进代码或仓库。
+演示链接（Worker 转发层已部署）：https://liu6039.github.io/storyboard-workshop/?api=https://storyboard-proxy.3221552369.workers.dev
+
+在页面填入自己的 OpenCSG Key 即可真实生成；演示模式免 Key。Worker 只透传 Authorization 到网关并加 CORS 头，不存 Key。切勿把 Key 写进代码或仓库。
+
+自行部署：在 Cloudflare 新建 Worker，粘贴本仓库 `worker.js` 并部署，打开演示页时加参数 `?api=https://你的worker域名`，页面会把请求发到 `<worker>/api/chat`。
 
 ## 生成式 AI 使用披露
 
