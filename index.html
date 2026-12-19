@@ -52,6 +52,18 @@
     color:#e6ecff;border:1px solid rgba(255,255,255,.25)}
   footer{color:#7e8fc4;font-size:12.5px;line-height:1.7;text-align:center;margin-top:26px}
   .hidden{display:none}
+  @media (max-width:480px){
+    body{padding:18px 10px 40px}
+    h1{font-size:23px;line-height:1.35}
+    .sub{font-size:14px}
+    .glass{padding:15px 13px;border-radius:15px}
+    .row,.acts,.meta{grid-template-columns:1fr}
+    .btns button.act{flex:1 1 100%}
+    .shot{padding:13px}
+    .prompt{font-size:13.5px}
+    input,textarea,select{font-size:16px}
+  }
+.meta,.act-card,.anchor,#status,.shot{overflow-wrap:anywhere;min-width:0}
 </style>
 </head>
 <body>
@@ -158,7 +170,7 @@ function render(raw){
   $('rLogline').textContent=d.logline||'';
   $('rActs').innerHTML=(d.acts||[]).map((a,i)=>`<div class="act-card"><b>${['第一幕','第二幕','第三幕'][i]||('第'+(i+1)+'部分')}</b><br>${esc(String(a).replace(/^第[一二三]幕[^：:]*[：:]/,''))}</div>`).join('');
   $('rAnchor').textContent=d.anchor||'';
-  $('rShots').innerHTML=(d.shots||[]).map(s=>`
+  $('rShots').innerHTML=(d.shots||[]).map((s,i)=>`
     <div class="shot">
       <div class="shot-head"><b>镜头 ${s.no} · ${esc(s.size||'')}</b><span class="tag">${esc(s.duration||'')}</span></div>
       <div class="meta">
@@ -169,7 +181,7 @@ function render(raw){
         <div><span>转场衔接：</span>${esc(s.transition||'')}</div>
       </div>
       <div class="prompt">${esc(s.prompt||'')}</div>
-      <div class="btns" style="margin-top:10px"><button class="mini" onclick="copyText(this)">复制本镜提示词</button></div>
+      <div class="btns" style="margin-top:10px"><button class="mini" onclick="copyText(this)">复制本镜提示词</button><button class="mini" onclick="regenShot(this,${i})">重生成此镜</button></div>
     </div>`).join('');
   $('result').scrollIntoView({behavior:'smooth'});
 }
@@ -179,6 +191,49 @@ async function copyText(btn){
   try{await navigator.clipboard.writeText(t);btn.textContent='已复制 ✓';}
   catch(e){btn.textContent='复制失败，请手动选中';}
   setTimeout(()=>btn.textContent='复制本镜提示词',1600);
+}
+function apiEndpoint(){
+  const apiParam=new URLSearchParams(location.search).get('api');
+  if(apiParam){try{const u=new URL(apiParam);
+    if(u.protocol==='https:'&&(u.hostname.endsWith('.workers.dev')||u.hostname==='127.0.0.1'||u.hostname==='localhost'))
+      return apiParam.replace(/\/$/,'')+'/api/chat';}catch(e){}}
+  return (location.protocol.startsWith('http')&&(location.hostname==='127.0.0.1'||location.hostname==='localhost'))
+    ?'/api/chat':'https://opencsg.com/aigateway/v1/chat/completions';
+}
+let regenBusy=false;
+async function regenShot(btn,i){
+  if(regenBusy){setStatus('上一镜还在重生成中，请等它完成。','err');return;}
+  if(!current||!current.shots[i])return;
+  const key=$('apikey').value.trim(),model=$('model').value.trim()||'deepseek-v4-pro';
+  if(!key){setStatus('演示模式不可用：请先填写 OpenCSG API Key 后再重生成单镜。','err');return;}
+  const old=current.shots[i],prev=current.shots[i-1],next=current.shots[i+1];
+  const sys='你是专业 AI 短剧分镜导演。只输出一个 JSON 对象，不要解释、不要 markdown 代码块。字段：{"duration":"10s","size":"景别","camera":"运镜","action":"动作节拍（不超过4个）","dialogue":"台词或旁白","first":"首帧构图建议","prompt":"可直接粘贴到视频生成工具的完整提示词，含人物锚点、风格、画幅、一镜到底","transition":"与下一镜的转场衔接"}。人物描写真实未修饰：自然皮肤纹理、肤色不均、无磨皮、无网红脸。';
+  const user=`重生成第${i+1}镜，保持人物锚点与风格不变，与前后镜衔接自然。\n风格：${styleVal}\n人物锚点：${current.anchor||''}\n上一镜：${prev?JSON.stringify(prev):'（无）'}\n本镜原文：${JSON.stringify(old)}\n下一镜：${next?JSON.stringify(next):'（无）'}`;
+  regenBusy=true;btn.disabled=true;const label=btn.textContent;btn.textContent='重生成中…';
+  try{
+    const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),120000);
+    let r;
+    try{r=await fetch(apiEndpoint(),{method:'POST',signal:ctrl.signal,
+      headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
+      body:JSON.stringify({model,messages:[{role:'system',content:sys},{role:'user',content:user}],temperature:0.7})});}
+    catch(e){if(e.name==='AbortError')throw new Error('重生成超过 120 秒未返回，已停止（不确定是否已扣券，请到控制台核对）。');throw e;}
+    finally{clearTimeout(timer);}
+    const txt=await r.text();
+    if(!r.ok)throw new Error('网关返回 '+r.status+'：'+txt.slice(0,300));
+    let content=JSON.parse(txt).choices?.[0]?.message?.content||'';
+    if(!content.trim())throw new Error('模型返回了空内容，请重试或换模型。');
+    content=content.replace(/<think>[\s\S]*?<\/think>/g,'').replace(/^```(?:json)?/,'').replace(/```$/,'').trim();
+    let parsed=JSON.parse(content.slice(Math.min(...['{','['].map(c=>{const j=content.indexOf(c);return j<0?1e9:j;})),Math.max(content.lastIndexOf('}'),content.lastIndexOf(']'))+1));
+    if(Array.isArray(parsed))parsed=parsed[0];
+    if(parsed&&Array.isArray(parsed.shots)&&parsed.shots[0])parsed=parsed.shots[0];
+    if(!parsed||typeof parsed!=='object')throw new Error('模型返回格式无法解析，请重试。');
+    const merged={...old,...parsed,no:old.no};
+    ['duration','size','camera','action','dialogue','first','prompt','transition'].forEach(k=>{merged[k]=str(merged[k],k==='prompt'?2000:500)||old[k];});
+    current.shots[i]=merged;
+    try{render(current);}catch(e){current.shots[i]=old;throw e;}
+    setStatus('镜头 '+(i+1)+' 已重生成 ✓ 其余镜头未改动，消耗以 OpenCSG 控制台记录为准。','ok');
+  }catch(e){setStatus('单镜重生成失败，原镜已保留：'+e.message,'err');}
+  finally{regenBusy=false;btn.disabled=false;btn.textContent=label;}
 }
 $('demo').onclick=()=>{render(SAMPLE);setStatus('这是免 Key 演示样例（预置数据）。填入 OpenCSG API Key 后点「生成分镜」即走 OPC 网关真实调用。','ok');};
 
@@ -194,10 +249,7 @@ $('gen').onclick=async()=>{
     const ctrl=new AbortController();const timer=setTimeout(()=>ctrl.abort(),120000);
     let r;
     try{
-      const apiParam=new URLSearchParams(location.search).get('api');
-      let apiBase=null;
-      if(apiParam){try{const u=new URL(apiParam);if(u.protocol==='https:'&&(u.hostname.endsWith('.workers.dev')||u.hostname==='127.0.0.1'||u.hostname==='localhost'))apiBase=apiParam.replace(/\/$/,'');}catch(e){}}
-      const endpoint=apiBase?apiBase+'/api/chat':(location.protocol.startsWith('http')&&location.hostname==='127.0.0.1'?'/api/chat':'https://opencsg.com/aigateway/v1/chat/completions');
+      const endpoint=apiEndpoint();
       r=await fetch(endpoint,{
         method:'POST',signal:ctrl.signal,
         headers:{'Content-Type':'application/json','Authorization':'Bearer '+key},
