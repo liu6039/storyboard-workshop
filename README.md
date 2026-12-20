@@ -25,7 +25,7 @@ python proxy.py
 
 ## 云端演示（Cloudflare Worker 转发）
 
-演示链接（Worker 转发层已部署）：https://liu6039.github.io/storyboard-workshop/?api=https://storyboard-proxy.3221552369.workers.dev
+演示链接（Worker 转发层已部署）：https://demo.lululiu.me/?api=https://storyboard-proxy.3221552369.workers.dev
 
 在页面填入自己的 OpenCSG Key 即可真实生成；演示模式免 Key。Worker 只透传 Authorization 到网关并加 CORS 头，不存 Key。切勿把 Key 写进代码或仓库。
 
